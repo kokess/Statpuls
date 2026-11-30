@@ -67,6 +67,8 @@ export function alertMessage(message, type = "error") {
     setTimeout(() => el.remove(), 7000);
 }
 
+export const showAlert = alertMessage;
+
 export function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
     setLocalStorage(THEME_KEY, theme);
