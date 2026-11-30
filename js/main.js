@@ -2,6 +2,13 @@ import { qs, esc, alertMessage, loadHeaderFooter } from "./utils.mjs";
 import * as API from "./ExternalSports.mjs";
 import * as R from "./RosterProcess.mjs";
 import { ensureStarterRoster } from "./RosterProcess.mjs";
+import {
+    addRecent,
+    getParam,
+    getRecent,
+    renderChrome,
+    showAlert
+} from "./utils.mjs";
 
 renderChrome();
 ensureStarterRoster();
