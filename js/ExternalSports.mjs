@@ -58,6 +58,44 @@ const FALLBACK_PLAYERS = {
     }
 };
 
+const FALLBACK_TEAMS = [
+    {
+        idTeam: "133739",
+        strTeam: "Inter Miami",
+        strSport: "Soccer",
+        strLeague: "Major League Soccer",
+        strBadge: "icon.svg"
+    },
+    {
+        idTeam: "134777",
+        strTeam: "Al Nassr",
+        strSport: "Soccer",
+        strLeague: "Saudi Pro League",
+        strBadge: "icon.svg"
+    },
+    {
+        idTeam: "133738",
+        strTeam: "Real Madrid",
+        strSport: "Soccer",
+        strLeague: "Spanish La Liga",
+        strBadge: "icon.svg"
+    },
+    {
+        idTeam: "133613",
+        strTeam: "Manchester City",
+        strSport: "Soccer",
+        strLeague: "English Premier League",
+        strBadge: "icon.svg"
+    },
+    {
+        idTeam: "133604",
+        strTeam: "Arsenal",
+        strSport: "Soccer",
+        strLeague: "English Premier League",
+        strBadge: "icon.svg"
+    }
+];
+
 export async function convertToJson(res) {
     if (!res.ok) throw new Error(`The sports service returned an error (${res.status}).`);
     return res.json();
@@ -89,7 +127,20 @@ export const searchPlayers = async (q) => {
     }
 };
 
-export const searchTeams = async (q) => (await get(`searchteams.php?t=${e(q)}`)).teams || [];
+export const searchTeams = async (q) => {
+    try {
+        return (await get(`searchteams.php?t=${e(q)}`)).teams || [];
+    } catch {
+        const term = String(q || "").trim().toLowerCase();
+        return FALLBACK_TEAMS.filter(
+            (t) =>
+                t.strTeam.toLowerCase().includes(term) ||
+                t.strSport.toLowerCase().includes(term) ||
+                t.strLeague.toLowerCase().includes(term)
+        );
+    }
+};
+
 export const teamsByLeague = async (league) => (await get(`search_all_teams.php?l=${e(league)}`)).teams || [];
 export const getTeamPlayers = async (id) => (await get(`lookup_all_players.php?id=${e(id)}`)).player || [];
 export const getFixtures = async (id) => (await get(`eventsnext.php?id=${e(id)}`)).events || [];

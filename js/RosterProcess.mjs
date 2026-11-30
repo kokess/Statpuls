@@ -140,3 +140,19 @@ export function removeFromDream(id) {
 export function toggleDream(player) {
     return toggleRosterPlayer(player);
 }
+
+export function totals(list = getRoster()) {
+    const items = Array.isArray(list) ? list : [];
+    const teams = new Set(items.map((p) => p.team || p.strTeam).filter(Boolean));
+    const sports = new Set(items.map((p) => p.sport || p.strSport).filter(Boolean));
+    const positions = new Set(items.map((p) => p.position || p.strPosition).filter(Boolean));
+
+    return {
+        count: items.length,
+        total: items.length,
+        players: items.length,
+        teams: teams.size,
+        sports: sports.size,
+        positions: positions.size
+    };
+}
