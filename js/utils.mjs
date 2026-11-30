@@ -15,6 +15,7 @@ export const esc = (v) =>
 
 const ROSTER_KEY = "sp-roster";
 const THEME_KEY = "sp-theme";
+const RECENT_KEY = "sp-recent";
 
 export function getLocalStorage(key, fallback = []) {
     try {
@@ -30,6 +31,23 @@ export function setLocalStorage(key, value) {
     } catch {
         alertMessage("Could not save to this browser. Check that storage is enabled.");
     }
+}
+
+export function getParam(name) {
+    return new URLSearchParams(window.location.search).get(name) || "";
+}
+
+export function getRecent() {
+    const recent = getLocalStorage(RECENT_KEY, []);
+    return Array.isArray(recent) ? recent : [];
+}
+
+export function addRecent(item) {
+    const existing = getRecent().filter(
+        (entry) => !(entry.type === item.type && entry.id === item.id)
+    );
+    const updated = [item, ...existing].slice(0, 6);
+    setLocalStorage(RECENT_KEY, updated);
 }
 
 export function getRoster() {
