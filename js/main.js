@@ -84,7 +84,7 @@ async function runSearch() {
 }
 
 function renderRecent() {
-    const recent = R.getRecent();
+    const recent = getRecent();
     qs("#recent").innerHTML = recent.length ? `<h2>Recently viewed</h2><div class="grid">${recent.map((p) =>
         `<article class="card" data-player="${esc(p.id)}" tabindex="0">${pic(p.thumb)}<h3>${esc(p.name)}</h3><span class="muted">${esc(p.team || "")}</span></article>`).join("")}</div>` : "";
 }
