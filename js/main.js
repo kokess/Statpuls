@@ -1,6 +1,10 @@
 import { qs, esc, alertMessage, loadHeaderFooter } from "./utils.mjs";
 import * as API from "./ExternalSports.mjs";
 import * as R from "./RosterProcess.mjs";
+import { ensureStarterRoster } from "./RosterProcess.mjs";
+
+renderChrome();
+ensureStarterRoster();
 
 loadHeaderFooter();
 const page = document.body.dataset.page;
