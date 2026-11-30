@@ -1,4 +1,13 @@
-import { getRoster, saveRoster, showAlert } from "./utils.mjs";
+import {
+    getRoster,
+    saveRoster,
+    showAlert,
+    getRecent,
+    addRecent
+} from "./utils.mjs";
+
+export { getRoster, saveRoster, showAlert, getRecent, addRecent };
+export const getDream = getRoster;
 
 const STARTER_ROSTER = [
     {
@@ -55,4 +64,41 @@ export function ensureStarterRoster() {
             saveRoster(STARTER_ROSTER);
         }
     }
+}
+
+export function isOnRoster(id) {
+    return getRoster().some((player) => String(player.id) === String(id));
+}
+
+export function removeFromRoster(id) {
+    const updated = getRoster().filter((player) => String(player.id) !== String(id));
+    saveRoster(updated);
+    return updated;
+}
+
+export function toggleRosterPlayer(player) {
+    if (!player || !player.id) return getRoster();
+    const current = getRoster();
+    const exists = current.some((item) => String(item.id) === String(player.id));
+
+    if (exists) {
+        const updated = current.filter((item) => String(item.id) !== String(player.id));
+        saveRoster(updated);
+        showAlert(`${player.name} removed from Dream Roster.`, "status");
+        return updated;
+    }
+
+    const entry = {
+        id: String(player.id),
+        name: player.name || "Unknown Player",
+        team: player.team || "",
+        sport: player.sport || "",
+        position: player.position || "",
+        nationality: player.nationality || "",
+        thumb: player.thumb || "icon.svg"
+    };
+    const updated = [...current, entry];
+    saveRoster(updated);
+    showAlert(`${entry.name} added to Dream Roster.`, "status");
+    return updated;
 }
