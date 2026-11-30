@@ -98,3 +98,5 @@ export function loadHeaderFooter() {
             applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     }
 }
+
+export const renderChrome = loadHeaderFooter;
