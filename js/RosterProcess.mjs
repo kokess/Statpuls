@@ -102,3 +102,41 @@ export function toggleRosterPlayer(player) {
     showAlert(`${entry.name} added to Dream Roster.`, "status");
     return updated;
 }
+
+export function addToDream(player) {
+    if (!player) return getRoster();
+    const id = String(player.id ?? player.idPlayer ?? "");
+    if (!id) return getRoster();
+
+    const name = player.name || player.strPlayer || "Unknown Player";
+    const current = getRoster();
+    const exists = current.some((item) => String(item.id) === id);
+
+    if (exists) {
+        showAlert(`${name} is already in Dream Roster.`, "status");
+        return current;
+    }
+
+    const entry = {
+        id,
+        name,
+        team: player.team || player.strTeam || "",
+        sport: player.sport || player.strSport || "",
+        position: player.position || player.strPosition || "",
+        nationality: player.nationality || player.strNationality || "",
+        thumb: player.thumb || player.strThumb || player.strCutout || "icon.svg"
+    };
+
+    const updated = [...current, entry];
+    saveRoster(updated);
+    showAlert(`${entry.name} added to Dream Roster.`, "status");
+    return updated;
+}
+
+export function removeFromDream(id) {
+    return removeFromRoster(id);
+}
+
+export function toggleDream(player) {
+    return toggleRosterPlayer(player);
+}
