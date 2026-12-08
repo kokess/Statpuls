@@ -257,30 +257,48 @@ async function initPlayerPage() {
         return;
     }
 
+    const cached =
+        Roster.getRoster().find((item) => String(item.id) === String(id)) ||
+        getRecent().find((item) => String(item.id) === String(id));
+
+    const fallbackFromCache = (note = "Showing saved roster profile details.") =>
+        cached
+            ? {
+                idPlayer: cached.id,
+                strPlayer: cached.name,
+                strTeam: cached.team || "Free Agent",
+                strSport: cached.sport || "Player",
+                strPosition: cached.position || "Player",
+                strNationality: cached.nationality || "N/A",
+                dateBorn: cached.dateBorn || "N/A",
+                strHeight: cached.strHeight || "N/A",
+                strWeight: cached.strWeight || "N/A",
+                strThumb: cached.thumb || "icon.svg",
+                strDescriptionEN: note
+            }
+            : null;
+
     try {
         let p = await API.getPlayer(id);
 
-        if (!p) {
-            const cached =
-                Roster.getRoster().find((item) => String(item.id) === String(id)) ||
-                getRecent().find((item) => String(item.id) === String(id));
-
-            if (cached) {
-                p = {
-                    idPlayer: cached.id,
-                    strPlayer: cached.name,
-                    strTeam: cached.team || "Free Agent",
-                    strSport: cached.sport || "Player",
-                    strPosition: cached.position || "Player",
-                    strNationality: cached.nationality || "N/A",
-                    dateBorn: cached.dateBorn || "N/A",
-                    strHeight: cached.strHeight || "N/A",
-                    strWeight: cached.strWeight || "N/A",
-                    strThumb: cached.thumb || "icon.svg",
-                    strDescriptionEN:
-                        "Showing saved roster profile details while live API data is unreachable."
-                };
+        if (cached?.name && p?.strPlayer) {
+            const expectedFirst = cached.name.toLowerCase().split(" ")[0];
+            const returnedName = p.strPlayer.toLowerCase();
+            if (!returnedName.includes(expectedFirst)) {
+                try {
+                    const matches = await API.searchPlayers(cached.name);
+                    const exactOrClose =
+                        matches.find((m) => (m.strPlayer || "").toLowerCase().includes(expectedFirst)) ||
+                        matches[0];
+                    p = exactOrClose || fallbackFromCache("Showing saved roster profile details.");
+                } catch {
+                    p = fallbackFromCache("Showing saved roster profile details.");
+                }
             }
+        }
+
+        if (!p) {
+            p = fallbackFromCache("Showing saved roster profile details while live API data is unreachable.");
         }
 
         if (!p) {
@@ -289,16 +307,18 @@ async function initPlayerPage() {
         }
 
         const img = p.strThumb || p.strCutout || "icon.svg";
+        const rosterId = cached?.id || p.idPlayer || id;
+
         addRecent({
             type: "player",
-            id: p.idPlayer,
+            id: rosterId,
             name: p.strPlayer,
             team: p.strTeam,
             sport: p.strSport,
             thumb: img
         });
 
-        const saved = Roster.isOnRoster(p.idPlayer);
+        const saved = Roster.isOnRoster(rosterId);
         box.innerHTML = `<div class="profile">
       <div>${pic(img, p.strPlayer)}</div>
       <div>
@@ -325,7 +345,7 @@ async function initPlayerPage() {
         if (toggleBtn) {
             toggleBtn.onclick = () => {
                 Roster.toggleRosterPlayer({
-                    id: p.idPlayer,
+                    id: rosterId,
                     name: p.strPlayer,
                     team: p.strTeam,
                     sport: p.strSport,
@@ -333,13 +353,29 @@ async function initPlayerPage() {
                     nationality: p.strNationality,
                     thumb: img
                 });
-                toggleBtn.textContent = Roster.isOnRoster(p.idPlayer)
+                toggleBtn.textContent = Roster.isOnRoster(rosterId)
                     ? "Remove from Dream Roster"
                     : "+ Add to Dream Roster";
             };
         }
     } catch (err) {
-        box.innerHTML = `<p class="muted">Could not load player profile. <a href="index.html">Return home</a>.</p>`;
+        const fallback = fallbackFromCache("Showing saved roster profile details while live API data is unreachable.");
+        if (fallback) {
+            box.innerHTML = `<div class="profile">
+        <div>${pic(fallback.strThumb, fallback.strPlayer)}</div>
+        <div>
+          <span class="tag">${esc(fallback.strSport)}</span>
+          <h1 style="margin-top:0.5rem">${esc(fallback.strPlayer)}</h1>
+          <p class="muted">${esc(fallback.strTeam)} &bull; ${esc(fallback.strPosition)}</p>
+          <p class="muted" style="margin-top:1rem">${esc(fallback.strDescriptionEN)}</p>
+          <div class="row" style="margin-top:1rem">
+            <a class="btn" href="index.html">&larr; Back to Search</a>
+          </div>
+        </div>
+      </div>`;
+        } else {
+            box.innerHTML = `<p class="muted">Could not load player profile. <a href="index.html">Return home</a>.</p>`;
+        }
         alertMessage(err.message || "Failed to load player.");
     }
 }

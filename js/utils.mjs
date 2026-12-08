@@ -39,20 +39,32 @@ export function getParam(name) {
 
 export function getRecent() {
     const recent = getLocalStorage(RECENT_KEY, []);
-    return Array.isArray(recent) ? recent : [];
+    if (!Array.isArray(recent)) return [];
+    return recent.map((item) => ({
+        ...item,
+        thumb: item.thumb && !item.thumb.includes("a.espncdn.com") ? item.thumb : "icon.svg"
+    }));
 }
 
 export function addRecent(item) {
+    const cleanItem = {
+        ...item,
+        thumb: item.thumb && !item.thumb.includes("a.espncdn.com") ? item.thumb : "icon.svg"
+    };
     const existing = getRecent().filter(
-        (entry) => !(entry.type === item.type && entry.id === item.id)
+        (entry) => !(entry.type === cleanItem.type && entry.id === cleanItem.id)
     );
-    const updated = [item, ...existing].slice(0, 6);
+    const updated = [cleanItem, ...existing].slice(0, 6);
     setLocalStorage(RECENT_KEY, updated);
 }
 
 export function getRoster() {
     const roster = getLocalStorage(ROSTER_KEY, []);
-    return Array.isArray(roster) ? roster : [];
+    if (!Array.isArray(roster)) return [];
+    return roster.map((p) => ({
+        ...p,
+        thumb: p.thumb && !p.thumb.includes("a.espncdn.com") ? p.thumb : "icon.svg"
+    }));
 }
 
 export function saveRoster(list) {
@@ -107,7 +119,7 @@ export function loadHeaderFooter() {
     }
 
     if (footer) {
-        footer.innerHTML = `<footer><div class="wrap">StatPulse &copy; ${new Date().getFullYear()}. Data from TheSportsDB.</div></footer>`;
+        footer.innerHTML = `<footer><div class="wrap">StatPulse &copy; ${new Date().getFullYear()}. Live sports data &amp; news from ESPN.</div></footer>`;
     }
 
     const themeBtn = qs("#theme");
