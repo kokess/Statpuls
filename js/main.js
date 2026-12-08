@@ -1,133 +1,414 @@
-import { qs, esc, alertMessage, loadHeaderFooter } from "./utils.mjs";
 import * as API from "./ExternalSports.mjs";
-import * as R from "./RosterProcess.mjs";
-import { ensureStarterRoster } from "./RosterProcess.mjs";
+import * as Roster from "./RosterProcess.mjs";
 import {
-    addRecent,
+    qs,
+    qsa,
+    esc,
     getParam,
+    loadHeaderFooter,
+    alertMessage,
     getRecent,
-    renderChrome,
-    showAlert
+    addRecent,
+    updateRosterCount
 } from "./utils.mjs";
 
-renderChrome();
-ensureStarterRoster();
-
-loadHeaderFooter();
-const page = document.body.dataset.page;
-const cache = {};
-const pic = (u) => `<img src="${esc(u || "icon.svg")}" alt="" loading="lazy" onerror="this.src='icon.svg'">`;
-const fail = (err) => alertMessage(err.message || "Something went wrong. Try again.");
-
-const playerCard = (p) => `<article class="card" data-player="${esc(p.idPlayer)}" tabindex="0">
-  ${pic(p.strCutout || p.strThumb)}<h3>${esc(p.strPlayer)}</h3>
-  <span class="muted">${esc(p.strPosition || "Position unknown")} &bull; ${esc(p.strTeam || "No team listed")}</span>
-  <span class="tag">${esc(p.strSport || "Sport")}</span>
-  <button class="btn primary" data-add="${esc(p.idPlayer)}" type="button">Add to Dream Roster</button></article>`;
-const teamCard = (t) => `<article class="card" data-team="${esc(t.idTeam)}" tabindex="0">
-  ${pic(t.strBadge || t.strTeamBadge)}<h3>${esc(t.strTeam)}</h3>
-  <span class="muted">${esc(t.strLeague || "")} &bull; ${esc(t.strStadium || "")}</span>
-  <span class="tag">View roster and games</span></article>`;
-
-function addPlayer(id) {
-    const status = R.addToDream(cache[id]);
-    if (status === "added") { alertMessage(`${cache[id].strPlayer} joined your Dream Roster.`, "success"); loadHeaderFooter(); }
-    else if (status === "duplicate") alertMessage("That player is already on your Dream Roster.", "warn");
-    else alertMessage("That player could not be added. Pick a player from the results.");
-}
-function wire(root) {
-    root.onclick = (ev) => {
-        const add = ev.target.closest("[data-add]");
-        if (add) return addPlayer(add.dataset.add);
-        const pl = ev.target.closest("[data-player]");
-        if (pl) return (location.href = `player.html?id=${pl.dataset.player}`);
-        const tm = ev.target.closest("[data-team]");
-        if (tm) showTeam(tm.dataset.team, tm.querySelector("h3").textContent);
-    };
-    root.onkeydown = (ev) => { if (ev.key === "Enter" && ev.target.matches(".card")) ev.target.click(); };
-}
-
-async function showTeam(id, name) {
-    const box = qs("#team-detail");
-    box.innerHTML = `<h2>${esc(name)}</h2><p class="muted">Loading roster and fixtures...</p>`;
-    box.scrollIntoView({ behavior: "smooth" });
-    const [roster, games] = await Promise.allSettled([API.getTeamPlayers(id), API.getFixtures(id)]);
-    let html = `<h2>${esc(name)}</h2><h3>Upcoming games</h3>`;
-    if (games.status === "rejected") { fail(games.reason); html += `<p class="muted">Fixtures failed to load.</p>`; }
-    else html += games.value.length ? games.value.map((g) => `<div class="fixture"><span>${esc(g.strEvent)}</span>
-    <span class="muted">${esc(g.dateEvent)} ${esc(g.strTime || "")} &bull; ${esc(g.strVenue || "Venue TBA")}</span></div>`).join("")
-        : `<p class="muted">No upcoming games are listed for this team.</p>`;
-    html += `<h3 style="margin-top:1.5rem">Roster</h3>`;
-    if (roster.status === "rejected") { fail(roster.reason); html += `<p class="muted">Roster failed to load.</p>`; }
-    else if (!roster.value.length) html += `<p class="muted">No roster is listed for this team.</p>`;
-    else { roster.value.forEach((p) => (cache[p.idPlayer] = p)); html += `<div class="grid">${roster.value.map(playerCard).join("")}</div>`; }
-    box.innerHTML = html;
-}
-
-async function runSearch() {
-    const q = qs("#q").value.trim(), sel = qs("#league"), sport = sel.value, results = qs("#results");
-    qs("#team-detail").innerHTML = "";
-    if (!q && !sport) return alertMessage("Type a player or team name, or choose a league.", "warn");
-    results.innerHTML = `<p class="muted">Searching...</p>`;
-    try {
-        let teams, players = [];
-        if (!q) teams = await API.teamsByLeague(sel.selectedOptions[0].dataset.league);
-        else {
-            [players, teams] = await Promise.all([API.searchPlayers(q), API.searchTeams(q)]);
-            if (sport) { players = players.filter((p) => p.strSport === sport); teams = teams.filter((t) => t.strSport === sport); }
-        }
-        players.forEach((p) => (cache[p.idPlayer] = p));
-        results.innerHTML = (teams.length ? `<h2>Teams</h2><div class="grid">${teams.map(teamCard).join("")}</div>` : "")
-            + (players.length ? `<h2>Players</h2><div class="grid">${players.map(playerCard).join("")}</div>` : "");
-        if (!teams.length && !players.length) alertMessage(`No results found${q ? ` for "${q}"` : ""}. Check the spelling or try another league.`, "info");
-    } catch (err) { results.innerHTML = ""; fail(err); }
-}
+const pic = (src, alt = "") =>
+    `<img src="${esc(src || "icon.svg")}" alt="${esc(alt)}" loading="lazy" onerror="this.src='icon.svg'">`;
 
 function renderRecent() {
-    const recent = getRecent();
-    qs("#recent").innerHTML = recent.length ? `<h2>Recently viewed</h2><div class="grid">${recent.map((p) =>
-        `<article class="card" data-player="${esc(p.id)}" tabindex="0">${pic(p.thumb)}<h3>${esc(p.name)}</h3><span class="muted">${esc(p.team || "")}</span></article>`).join("")}</div>` : "";
+    const box = qs("#recent");
+    if (!box) return;
+    const items = getRecent();
+    if (!items.length) {
+        box.innerHTML = "";
+        return;
+    }
+    box.innerHTML = `<h2>Recently Viewed</h2><div class="grid">${items
+        .map(
+            (item) => `<a class="card" href="player.html?id=${esc(item.id)}">
+        ${pic(item.thumb, item.name)}
+        <span class="tag">${esc(item.sport || "Player")}</span>
+        <h3>${esc(item.name)}</h3>
+        <span class="muted">${esc(item.team || "")}</span>
+      </a>`
+        )
+        .join("")}</div>`;
 }
 
-async function playerPage() {
-    const id = new URLSearchParams(location.search).get("id"), box = qs("#player");
-    if (!id) return alertMessage("No player was selected. Go back and pick a player.");
+async function renderNews() {
+    const newsBox = qs("#news");
+    if (!newsBox) return;
+    newsBox.innerHTML = `<h2>Latest Sports Headlines</h2><p class="muted">Loading live headlines from ESPN...</p>`;
     try {
-        const p = await API.getPlayer(id);
-        if (!p) return alertMessage("That player was not found.", "info");
-        cache[p.idPlayer] = p; R.addRecent(p);
-        const facts = [["Team", p.strTeam], ["Position", p.strPosition], ["Sport", p.strSport], ["Nationality", p.strNationality],
-        ["Born", p.dateBorn], ["Birthplace", p.strBirthLocation], ["Height", p.strHeight], ["Weight", p.strWeight],
-        ["Wage", p.strWage], ["Signed", p.dateSigned], ["Status", p.strStatus]].filter(([, v]) => v);
-        box.innerHTML = `<div class="split">${pic(p.strCutout || p.strThumb)}<div><h1>${esc(p.strPlayer)}</h1>
-      <dl class="facts" style="margin-top:1rem">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-      <div class="row"><button class="btn primary" data-add="${esc(p.idPlayer)}" type="button">Add to Dream Roster</button>
-      <a class="btn" href="index.html">Back to search</a></div></div></div>
-      <h2>Career notes</h2><p style="max-width:70ch">${esc(p.strDescriptionEN || "No career history is listed for this player.")}</p>`;
-        wire(box);
-    } catch (err) { fail(err); }
+        const articles = await API.getSportsNews("soccer", "eng.1", 4);
+        if (!articles.length) {
+            newsBox.innerHTML = "";
+            return;
+        }
+        newsBox.innerHTML = `<h2>Latest Sports Headlines</h2><div class="grid">${articles
+            .map((a) => {
+                const img = a.images?.[0]?.url || "icon.svg";
+                const link = a.links?.web?.href || "#";
+                const published = a.published
+                    ? new Date(a.published).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+                    : "ESPN";
+                return `<a class="card news-card" href="${esc(link)}" target="_blank" rel="noopener noreferrer">
+          ${pic(img, a.headline)}
+          <span class="tag">ESPN &bull; ${esc(published)}</span>
+          <h3>${esc(a.headline || "Sports Update")}</h3>
+          <span class="muted">${esc(a.description || "")}</span>
+        </a>`;
+            })
+            .join("")}</div>`;
+    } catch {
+        newsBox.innerHTML = `<p class="muted">Live ESPN headlines are temporarily unavailable.</p>`;
+    }
 }
 
-function rosterPage() {
-    const list = R.getDream(), t = R.totals(list), box = qs("#roster");
-    qs("#totals").innerHTML = [["Players", t.players], ["Teams", t.teams], ["Positions", t.positions], ["Countries", t.countries],
-    ["Listed wages", t.wageCount ? t.wageTotal.toLocaleString() : "n/a"]].map(([k, v]) => `<div class="stat"><b>${v}</b>${k}</div>`).join("");
-    box.innerHTML = list.length ? list.map((p) => `<article class="card" data-player="${esc(p.id)}" tabindex="0">${pic(p.thumb)}<h3>${esc(p.name)}</h3>
-    <span class="muted">${esc(p.pos || "")} &bull; ${esc(p.team || "")}</span>
-    <button class="btn danger" data-remove="${esc(p.id)}" type="button">Remove</button></article>`).join("")
-        : `<p class="muted">Your Dream Roster is empty. <a href="index.html">Search for players</a> to build your squad.</p>`;
-    box.onclick = (ev) => {
-        const rm = ev.target.closest("[data-remove]");
-        if (rm) { R.removeFromDream(rm.dataset.remove); alertMessage("Player removed.", "info"); loadHeaderFooter(); return rosterPage(); }
-        const pl = ev.target.closest("[data-player]"); if (pl) location.href = `player.html?id=${pl.dataset.player}`;
-    };
-    qs("#clear").onclick = () => { if (list.length && confirm("Remove every player from your Dream Roster?")) { R.clearDream(); loadHeaderFooter(); rosterPage(); } };
+function playerCard(p) {
+    const img = p.strThumb || p.strCutout || "icon.svg";
+    const saved = Roster.isOnRoster(p.idPlayer);
+    return `<article class="card">
+    <a href="player.html?id=${esc(p.idPlayer)}" style="text-decoration:none;color:inherit">
+      ${pic(img, p.strPlayer)}
+      <span class="tag">${esc(p.strSport || "Sport")}</span>
+      <h3>${esc(p.strPlayer)}</h3>
+      <p class="muted">${esc(p.strTeam || "Free Agent")}${p.strPosition ? ` &bull; ${esc(p.strPosition)}` : ""}</p>
+    </a>
+    <div class="row" style="margin-top:auto">
+      <a class="btn" href="player.html?id=${esc(p.idPlayer)}">Profile</a>
+      <button class="btn primary save-btn" type="button" data-id="${esc(p.idPlayer)}">
+        ${saved ? "Saved" : "+ Roster"}
+      </button>
+    </div>
+  </article>`;
 }
 
-if (page === "home") {
-    qs("#search-form").onsubmit = (e) => { e.preventDefault(); runSearch(); };
-    qs("#league").onchange = runSearch;
-    wire(qs("#results")); wire(qs("#team-detail")); renderRecent();
-    qs("#recent").onclick = (ev) => { const c = ev.target.closest("[data-player]"); if (c) location.href = `player.html?id=${c.dataset.player}`; };
-} else if (page === "player") playerPage();
-else if (page === "roster") rosterPage();
+function teamCard(t) {
+    const img = t.strBadge || t.strLogo || "icon.svg";
+    return `<article class="card">
+    ${pic(img, t.strTeam)}
+    <span class="tag">${esc(t.strLeague || t.strSport || "Team")}</span>
+    <h3>${esc(t.strTeam)}</h3>
+    <p class="muted">${esc(t.strStadium || t.strCountry || "")}</p>
+    <button class="btn team-btn" type="button" data-team-id="${esc(t.idTeam)}" data-team-name="${esc(t.strTeam)}">
+      View Squad &amp; Fixtures
+    </button>
+  </article>`;
+}
+
+async function showTeamDetail(teamId, teamName) {
+    const box = qs("#team-detail");
+    if (!box) return;
+    box.innerHTML = `<h2>${esc(teamName)}</h2><p class="muted">Loading squad and upcoming fixtures...</p>`;
+    try {
+        const [players, fixtures] = await Promise.all([
+            API.getTeamPlayers(teamId),
+            API.getFixtures(teamId)
+        ]);
+
+        const fixturesHtml = fixtures.length
+            ? fixtures
+                .slice(0, 5)
+                .map(
+                    (f) => `<div class="fixture">
+              <strong>${esc(f.strEvent)}</strong>
+              <span class="muted">${esc(f.dateEvent || "")} ${esc(f.strTime || "")}</span>
+            </div>`
+                )
+                .join("")
+            : `<p class="muted">No upcoming fixtures listed.</p>`;
+
+        const playersHtml = players.length
+            ? `<div class="grid">${players.slice(0, 12).map(playerCard).join("")}</div>`
+            : `<p class="muted">No squad members found.</p>`;
+
+        box.innerHTML = `<h2>${esc(teamName)} &mdash; Upcoming Fixtures</h2>
+      ${fixturesHtml}
+      <h2>${esc(teamName)} &mdash; Squad</h2>
+      ${playersHtml}`;
+        bindPlayerSaveButtons(box, players);
+        box.scrollIntoView({ behavior: "smooth" });
+    } catch (err) {
+        alertMessage(err.message || "Could not load team details.");
+    }
+}
+
+function bindPlayerSaveButtons(container, playersList) {
+    qsa(".save-btn", container).forEach((btn) => {
+        btn.onclick = () => {
+            const p = playersList.find((item) => String(item.idPlayer) === String(btn.dataset.id));
+            if (!p) return;
+            Roster.toggleRosterPlayer({
+                id: p.idPlayer,
+                name: p.strPlayer,
+                team: p.strTeam,
+                sport: p.strSport,
+                position: p.strPosition,
+                nationality: p.strNationality,
+                thumb: p.strThumb || p.strCutout || "icon.svg"
+            });
+            btn.textContent = Roster.isOnRoster(p.idPlayer) ? "Saved" : "+ Roster";
+        };
+    });
+}
+
+async function initHomePage() {
+    const form = qs("#search-form");
+    const qInput = qs("#q");
+    const leagueSelect = qs("#league");
+    const resultsBox = qs("#results");
+    const teamDetail = qs("#team-detail");
+
+    async function runSearch() {
+        const query = qInput.value.trim();
+        const sport = leagueSelect.value;
+        const leagueName = leagueSelect.selectedOptions[0]?.dataset.league || "";
+
+        if (!query && !leagueName) {
+            alertMessage("Enter a player or team name, or choose a league.", "status");
+            return;
+        }
+
+        if (teamDetail) teamDetail.innerHTML = "";
+        resultsBox.innerHTML = `<p class="muted">Searching...</p>`;
+
+        try {
+            if (query) {
+                const [players, teams] = await Promise.all([
+                    API.searchPlayers(query),
+                    API.searchTeams(query)
+                ]);
+                const filteredPlayers = sport
+                    ? players.filter((p) => (p.strSport || "").toLowerCase() === sport.toLowerCase())
+                    : players;
+                const filteredTeams = sport
+                    ? teams.filter((t) => (t.strSport || "").toLowerCase() === sport.toLowerCase())
+                    : teams;
+
+                if (!filteredPlayers.length && !filteredTeams.length) {
+                    resultsBox.innerHTML = `<p class="muted">No players or teams found for "${esc(query)}".</p>`;
+                    return;
+                }
+
+                let html = "";
+                if (filteredPlayers.length) {
+                    html += `<h2>Players (${filteredPlayers.length})</h2><div class="grid">${filteredPlayers
+                        .slice(0, 12)
+                        .map(playerCard)
+                        .join("")}</div>`;
+                }
+                if (filteredTeams.length) {
+                    html += `<h2>Teams (${filteredTeams.length})</h2><div class="grid">${filteredTeams
+                        .slice(0, 8)
+                        .map(teamCard)
+                        .join("")}</div>`;
+                }
+                resultsBox.innerHTML = html;
+                bindPlayerSaveButtons(resultsBox, filteredPlayers);
+                qsa(".team-btn", resultsBox).forEach((btn) => {
+                    btn.onclick = () => showTeamDetail(btn.dataset.teamId, btn.dataset.teamName);
+                });
+            } else if (leagueName) {
+                const teams = await API.teamsByLeague(leagueName);
+                if (!teams.length) {
+                    resultsBox.innerHTML = `<p class="muted">No teams found for ${esc(leagueName)}.</p>`;
+                    return;
+                }
+                resultsBox.innerHTML = `<h2>${esc(leagueName)} Teams</h2><div class="grid">${teams
+                    .map(teamCard)
+                    .join("")}</div>`;
+                qsa(".team-btn", resultsBox).forEach((btn) => {
+                    btn.onclick = () => showTeamDetail(btn.dataset.teamId, btn.dataset.teamName);
+                });
+            }
+        } catch (err) {
+            resultsBox.innerHTML = "";
+            alertMessage(err.message || "Search failed. Please try again.");
+        }
+    }
+
+    if (form) {
+        form.addEventListener("submit", (e) => {
+            e.preventDefault();
+            runSearch();
+        });
+    }
+
+    if (leagueSelect) {
+        leagueSelect.addEventListener("change", () => {
+            if (leagueSelect.value || qInput.value.trim()) {
+                runSearch();
+            }
+        });
+    }
+
+    renderRecent();
+    renderNews();
+}
+
+async function initPlayerPage() {
+    const box = qs("#player");
+    const id = getParam("id");
+    if (!box || !id) {
+        if (box) {
+            box.innerHTML = `<p class="muted">No player selected. <a href="index.html">Go back to search</a>.</p>`;
+        }
+        return;
+    }
+
+    try {
+        let p = await API.getPlayer(id);
+
+        if (!p) {
+            const cached =
+                Roster.getRoster().find((item) => String(item.id) === String(id)) ||
+                getRecent().find((item) => String(item.id) === String(id));
+
+            if (cached) {
+                p = {
+                    idPlayer: cached.id,
+                    strPlayer: cached.name,
+                    strTeam: cached.team || "Free Agent",
+                    strSport: cached.sport || "Player",
+                    strPosition: cached.position || "Player",
+                    strNationality: cached.nationality || "N/A",
+                    dateBorn: cached.dateBorn || "N/A",
+                    strHeight: cached.strHeight || "N/A",
+                    strWeight: cached.strWeight || "N/A",
+                    strThumb: cached.thumb || "icon.svg",
+                    strDescriptionEN:
+                        "Showing saved roster profile details while live API data is unreachable."
+                };
+            }
+        }
+
+        if (!p) {
+            box.innerHTML = `<p class="muted">Player not found. <a href="index.html">Return home</a>.</p>`;
+            return;
+        }
+
+        const img = p.strThumb || p.strCutout || "icon.svg";
+        addRecent({
+            type: "player",
+            id: p.idPlayer,
+            name: p.strPlayer,
+            team: p.strTeam,
+            sport: p.strSport,
+            thumb: img
+        });
+
+        const saved = Roster.isOnRoster(p.idPlayer);
+        box.innerHTML = `<div class="profile">
+      <div>${pic(img, p.strPlayer)}</div>
+      <div>
+        <span class="tag">${esc(p.strSport || "Athlete")}</span>
+        <h1 style="margin-top:0.5rem">${esc(p.strPlayer)}</h1>
+        <p class="muted">${esc(p.strTeam || "Free Agent")} &bull; ${esc(p.strPosition || "Player")}</p>
+        <div class="meta">
+          <div><strong>Nationality</strong><br><span class="muted">${esc(p.strNationality || "N/A")}</span></div>
+          <div><strong>Born</strong><br><span class="muted">${esc(p.dateBorn || "N/A")}</span></div>
+          <div><strong>Height</strong><br><span class="muted">${esc(p.strHeight || "N/A")}</span></div>
+          <div><strong>Weight</strong><br><span class="muted">${esc(p.strWeight || "N/A")}</span></div>
+        </div>
+        <div class="row" style="margin:1rem 0">
+          <button id="toggle-roster" class="btn primary" type="button">
+            ${saved ? "Remove from Dream Roster" : "+ Add to Dream Roster"}
+          </button>
+          <a class="btn" href="index.html">&larr; Back to Search</a>
+        </div>
+        <p class="muted">${esc(p.strDescriptionEN || "No biography available.")}</p>
+      </div>
+    </div>`;
+
+        const toggleBtn = qs("#toggle-roster");
+        if (toggleBtn) {
+            toggleBtn.onclick = () => {
+                Roster.toggleRosterPlayer({
+                    id: p.idPlayer,
+                    name: p.strPlayer,
+                    team: p.strTeam,
+                    sport: p.strSport,
+                    position: p.strPosition,
+                    nationality: p.strNationality,
+                    thumb: img
+                });
+                toggleBtn.textContent = Roster.isOnRoster(p.idPlayer)
+                    ? "Remove from Dream Roster"
+                    : "+ Add to Dream Roster";
+            };
+        }
+    } catch (err) {
+        box.innerHTML = `<p class="muted">Could not load player profile. <a href="index.html">Return home</a>.</p>`;
+        alertMessage(err.message || "Failed to load player.");
+    }
+}
+
+function initRosterPage() {
+    const rosterBox = qs("#roster");
+    const totalsBox = qs("#totals");
+    const clearBtn = qs("#clear");
+
+    function render() {
+        const list = Roster.getRoster();
+        const stats = Roster.totals(list);
+
+        if (totalsBox) {
+            totalsBox.innerHTML = `<div class="meta">
+        <div><strong>Total Players</strong><br><span class="muted">${stats.players}</span></div>
+        <div><strong>Teams Represented</strong><br><span class="muted">${stats.teams}</span></div>
+        <div><strong>Sports</strong><br><span class="muted">${stats.sports}</span></div>
+        <div><strong>Positions</strong><br><span class="muted">${stats.positions}</span></div>
+      </div>`;
+        }
+
+        if (!rosterBox) return;
+        if (!list.length) {
+            rosterBox.innerHTML = `<p class="muted">Your Dream Roster is empty. <a href="index.html">Search players to add them!</a></p>`;
+            return;
+        }
+
+        rosterBox.innerHTML = list
+            .map(
+                (p) => `<article class="card">
+          ${pic(p.thumb, p.name)}
+          <span class="tag">${esc(p.sport || "Player")}</span>
+          <h3>${esc(p.name)}</h3>
+          <p class="muted">${esc(p.team || "")}${p.position ? ` &bull; ${esc(p.position)}` : ""}</p>
+          <div class="row" style="margin-top:auto">
+            <a class="btn" href="player.html?id=${esc(p.id)}">Profile</a>
+            <button class="btn danger remove-btn" type="button" data-id="${esc(p.id)}">Remove</button>
+          </div>
+        </article>`
+            )
+            .join("");
+
+        qsa(".remove-btn", rosterBox).forEach((btn) => {
+            btn.onclick = () => {
+                Roster.removeFromRoster(btn.dataset.id);
+                alertMessage("Player removed from Dream Roster.", "status");
+                render();
+            };
+        });
+    }
+
+    if (clearBtn) {
+        clearBtn.onclick = () => {
+            Roster.saveRoster([]);
+            alertMessage("Dream Roster cleared.", "status");
+            render();
+        };
+    }
+
+    render();
+}
+
+// Initialize App
+Roster.ensureStarterRoster();
+loadHeaderFooter();
+updateRosterCount();
+
+const page = document.body.dataset.page;
+if (page === "home") initHomePage();
+if (page === "player") initPlayerPage();
+if (page === "roster") initRosterPage();
